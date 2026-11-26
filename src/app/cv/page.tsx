@@ -1,7 +1,7 @@
 import { ArrowUpRight, FileText } from 'lucide-react'
 import styles from '@/app/content.module.css'
 
-const resumeUrl = 'https://is3.cloudhost.id/public-data/Prinafsika-resume-new.pdf'
+const resumeUrl = 'https://is3.cloudhost.id/public-data/Prinafsika-resume-pertamina.pdf'
 
 export default function Cv() {
   return (
@@ -9,7 +9,7 @@ export default function Cv() {
       <header className={styles.pageHeader}>
         <p className={styles.eyebrow}>RÉSUMÉ / THE JOURNEY SO FAR</p>
         <h1>Experience, at a glance.</h1>
-        <p>Software developer working across DevOps and infrastructure. Cybersecurity and system analyst enthusiast.</p>
+        <p>Full Stack Developer and DevOps Engineer with over a year of industry experience. Google Associate Cloud Engineer certified, with a focus on secure delivery and reliable infrastructure.</p>
       </header>
       <div className={styles.actions}>
         <a href={resumeUrl} target="_blank" rel="noopener noreferrer" className={styles.button}><FileText size={17} /> Open résumé PDF <ArrowUpRight size={16} /></a>

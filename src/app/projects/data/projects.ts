@@ -13,6 +13,7 @@ export const tagColors: Record<string, string> = {
   PHP: 'bg-indigo-500 border-indigo-600',
   Tailwind: 'bg-cyan-400 border-cyan-500',
   'System Admin': 'bg-green-500 border-green-600',
+  Security: 'bg-rose-500 border-rose-600',
   'Next JS': 'bg-amber-400 border-amber-500',
   Bootstrap: 'bg-purple-500 border-purple-600',
   Laravel: 'bg-rose-500 border-rose-600',
@@ -22,6 +23,36 @@ export const tagColors: Record<string, string> = {
 }
 
 export const projects: Project[] = [
+  {
+    id: 20,
+    name: 'Napsky Technology',
+    image: 'https://is3.cloudhost.id/public-data/project-images/napskytech/1-home.png',
+    tags: ['Full Stack', 'Next JS', 'Tailwind'],
+    photo: [
+      'https://is3.cloudhost.id/public-data/project-images/napskytech/1-home.png',
+      'https://is3.cloudhost.id/public-data/project-images/napskytech/2-services.png',
+      'https://is3.cloudhost.id/public-data/project-images/napskytech/3-calculator.png',
+      'https://is3.cloudhost.id/public-data/project-images/napskytech/4-case-finance.png',
+    ],
+    tech_stack: ['Next.js 16', 'React 19', 'TypeScript', 'Tailwind CSS v4', 'daisyUI', 'shadcn/ui', 'MySQL', 'Leaflet', 'Three.js', 'Vercel', 'Cloudflare', 'Datadog'],
+    description:
+      'Napsky Technology adalah website marketing multi-bahasa untuk layanan pengembangan web, SEO, hosting, domain, dan Google Ads. Fitur utamanya mencakup enam bahasa, halaman layanan dan studi kasus, blog, kalkulator estimasi biaya website, formulir lead, peta area layanan, serta optimasi SEO dan monitoring.',
+    slug: 'napskytech',
+  },
+  {
+    id: 21,
+    name: 'Napsky Pentest',
+    image: 'https://is3.cloudhost.id/public-data/project-images/napsky-pentest/2-dashboard.png',
+    tags: ['Backend', 'Security', 'DevOps'],
+    photo: [
+      'https://is3.cloudhost.id/public-data/project-images/napsky-pentest/2-dashboard.png',
+      'https://is3.cloudhost.id/public-data/project-images/napsky-pentest/1-login.png',
+    ],
+    tech_stack: ['Python', 'Uvicorn', 'Tinyauth SSO', 'Cloudflare'],
+    description:
+      'Platform penetration testing berbasis web dengan autentikasi terpusat lewat Tinyauth SSO. Dashboard internal digunakan untuk mengelola project pengujian yang sedang berjalan, memantau temuan, dan menjaga akses tetap terkontrol.',
+    slug: 'napsky-pentest',
+  },
   {
     id: 1,
     name: 'Mita App',
