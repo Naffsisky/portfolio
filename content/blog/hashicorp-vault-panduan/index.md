@@ -181,6 +181,8 @@ Untuk tim kecil, **HCP Vault** (managed) bisa menjadi jalan tengah: konsepnya sa
 
 Mode `dev` cocok untuk mencoba, tetapi menyimpan data di memori dan otomatis memakai root token. Untuk lab yang mendekati production, gunakan **Raft integrated storage**.
 
+Lab di artikel ini memakai **Vault 2.2.2** dan **PostgreSQL 16**; semua perintah dan screenshot di bawah berasal dari lab yang benar-benar dijalankan.
+
 `config/vault.hcl`:
 
 ```hcl
@@ -206,7 +208,7 @@ cluster_addr = "http://127.0.0.1:8201"
 ```yaml
 services:
   vault:
-    image: hashicorp/vault:latest
+    image: hashicorp/vault:2.2.2
     container_name: vault
     restart: unless-stopped
     cap_add:
@@ -219,12 +221,37 @@ services:
       - vault-data:/vault/data
       - vault-logs:/vault/logs
       - ./backup:/vault/backup
-    command: server -config=/vault/config/vault.hcl
+    # Entrypoint image sudah memuat /vault/config.
+    # Jangan tambahkan -config lagi di sini.
+    command: server
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: vault-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vault_admin
+      POSTGRES_PASSWORD: vaultadmin123
+      POSTGRES_DB: appdb
+    volumes:
+      - pg-data:/var/lib/postgresql/data
 
 volumes:
   vault-data:
   vault-logs:
+  pg-data:
 ```
+
+Ada dua jebakan yang sering muncul di langkah ini. Pertama, image resmi Vault sudah menjalankan `vault server -config=/vault/config`; menambahkan `-config` lagi di `command` membuat konfigurasi dibaca dua kali dan gagal dengan `bind: address already in use`. Kedua, named volume dibuat milik root sementara proses Vault berjalan sebagai UID 100. Jika log menunjukkan `permission denied` pada `/vault/data/vault.db`, perbaiki ownership volume:
+
+```bash
+docker compose down
+docker run --rm -v vault-lab_vault-data:/vault/data alpine \
+  chown -R 100:1000 /vault/data
+docker compose up -d
+```
+
+Sesuaikan nama volume dengan hasil `docker volume ls`.
 
 Jalankan, inisialisasi, lalu unseal:
 
@@ -245,6 +272,23 @@ vault login <initial-root-token>
 ```
 
 `vault-init.txt` berisi lima unseal key dan root token. Simpan offline, jangan di repo, dan jangan di server yang sama. Setelah login, segera buat admin policy dan revoke root token bila tidak dipakai lagi.
+
+Untuk lab UI, saya membuat user `admin` lewat `userpass` dengan policy yang memberi akses penuh—hanya untuk lab, bukan pola production:
+
+```bash
+vault auth enable userpass
+vault policy write admin - <<EOF
+path "*" {
+  capabilities = ["create", "read", "update", "delete", "list", "sudo"]
+}
+EOF
+vault write auth/userpass/users/admin \
+  password='VaultLab!2026' policies=admin
+```
+
+Dashboard Vault menampilkan secrets engine aktif, konfigurasi cluster, dan storage Raft:
+
+![Vault UI dashboard|Dashboard Vault 2.2.2 di lab: secrets engine database, secret, dan transit aktif; storage Raft; TLS masih disabled karena ini lab lokal.](/blog/hashicorp-vault-panduan/images/01-dashboard.png)
 
 ### Production: HA, TLS, dan auto-unseal
 
@@ -362,6 +406,14 @@ vault kv list secret/app
 
 Catatan: di mode `dev`, mount `secret/` biasanya sudah ada sebagai KV v2. Lewati perintah `vault secrets enable` bila path-nya sudah dipakai.
 
+Setelah beberapa kali rotasi, UI menampilkan key dan versi terbaru. Nilai secret disamarkan secara default:
+
+![KV secret|Tiga key di secret/app/config pada versi 3; nilai disamarkan oleh UI dan bisa dibuka satu per satu.](/blog/hashicorp-vault-panduan/images/02-kv-secret.png)
+
+Version History memperlihatkan setiap versi yang pernah dibuat:
+
+![KV version history|Versi 1 sampai 3 tersimpan; versi terbaru ditandai Current dan versi lama tetap bisa dibaca atau di-rollback.](/blog/hashicorp-vault-panduan/images/03-kv-versions.png)
+
 ### Policy dan token
 
 ```bash
@@ -376,6 +428,10 @@ VAULT_TOKEN='<token-baru>' vault kv get secret/app/config
 ```
 
 Token sebaiknya ber-TTL pendek dan renewable. Hindari token tanpa expiry untuk aplikasi—lebih baik aplikasi meminta token baru secara berkala.
+
+Policy yang tersimpan bisa diperiksa di UI:
+
+![ACL policy|Policy app-read hanya memberi read pada secret/data/app/* dan list/read pada metadata; tidak ada akses ke path lain.](/blog/hashicorp-vault-panduan/images/04-policy.png)
 
 ### AppRole untuk aplikasi
 
@@ -403,6 +459,10 @@ VAULT_TOKEN=$(vault write -format=json auth/approle/login \
 ```
 
 `secret_id` adalah bagian yang paling sensitif. Kirim lewat response wrapping atau Vault Agent, jangan lewat chat, repo, atau image container. Untuk pola Agent + template `.env`, lihat [artikel setup Vault](/blog/hashicorp-vault-setup).
+
+Auth method yang aktif terlihat di Access Control:
+
+![Auth methods|AppRole, token, dan userpass aktif di cluster lab; AppRole dipakai aplikasi, userpass hanya untuk akses manusia.](/blog/hashicorp-vault-panduan/images/05-auth-methods.png)
 
 ### Kredensial database dinamis
 
@@ -443,6 +503,10 @@ vault lease revoke -prefix database/creds/app-readonly
 
 Pola ini menghilangkan password database statis dari aplikasi. Aplikasi cukup bisa mengakses Vault; kredensial database-nya berumur pendek.
 
+Role dynamic-nya bisa diperiksa di UI:
+
+![Database role|Role app-readonly bertipe dynamic dengan TTL 1 jam dan max TTL 1 hari; creation statement membuat user PostgreSQL baru untuk setiap lease.](/blog/hashicorp-vault-panduan/images/06-database-role.png)
+
 ### Transit: enkripsi sebagai layanan
 
 Transit tidak menyimpan data. Ia menyimpan kunci enkripsi dan melakukan encrypt/decrypt atas permintaan—cocok untuk data sensitif yang tetap disimpan di database aplikasi.
@@ -459,6 +523,10 @@ vault write -field=plaintext transit/decrypt/app-key \
 ```
 
 Ciphertext berformat `vault:v1:...` dan hanya bisa didekripsi oleh Vault. Rotasi kunci dilakukan dengan `vault write -f transit/keys/app-key/rotate`; data lama tetap bisa didekripsi selama `min_decryption_version` mengizinkan.
+
+Key Transit di UI:
+
+![Transit key|Key app-key bertipe aes256-gcm96; auto-rotation belum aktif sehingga rotasi dilakukan manual atau lewat kebijakan tersendiri.](/blog/hashicorp-vault-panduan/images/07-transit-key.png)
 
 ### HTTP API
 
@@ -543,6 +611,8 @@ Matikan Vault di lab dan lihat reaksi aplikasi. Runbook yang belum diuji adalah 
 | Token expired | TTL habis dan tidak di-renew | Renew token atau minta token baru |
 | `server gave HTTP response to HTTPS client` | Skema `VAULT_ADDR` salah | Samakan skema dengan listener |
 | `connection refused` | Alamat, port, atau firewall | Cek `VAULT_ADDR`, port 8200, dan network |
+| `permission denied` pada `/vault/data/vault.db` | Named volume dimiliki root, Vault berjalan sebagai UID 100 | `chown -R 100:1000` volume data sebelum start |
+| `bind: address already in use` saat start | `-config` ditambahkan dua kali: dari entrypoint image dan dari `command` | Gunakan `command: server` saja; entrypoint sudah memuat `/vault/config` |
 | `no leader` | Quorum Raft hilang | Hidupkan node, cek network, pulihkan dari snapshot |
 | Secret tidak ditemukan | Path atau mount salah | Cek `vault secrets list` dan path lengkap |
 | `permission denied` saat `kv list` | Tidak ada capability `list` di metadata | Tambahkan `list` pada `secret/metadata/...` |
@@ -572,5 +642,7 @@ HashiCorp Vault bukan sekadar tempat menyimpan `.env` yang dienkripsi. Ia mengub
 Untuk menerapkannya, urutan yang masuk akal adalah: jalankan Vault dengan Raft, inisialisasi dan unseal, aktifkan audit, buat policy, lalu pindahkan aplikasi ke AppRole atau identitas workload. Setelah itu baru tambahkan dynamic credentials dan Transit sesuai kebutuhan.
 
 Yang paling sering diremehkan bukan fiturnya, melainkan operasionalnya: unseal key, backup, TLS, dan cara aplikasi bersikap saat Vault tidak tersedia. Vault yang aktif tetapi tidak pernah diuji restore dan tidak punya auto-unseal bisa menjadi titik gagal tunggal yang lebih berbahaya daripada `.env` yang ingin digantikan.
+
+Lab artikel ini menjalankan Vault 2.2.2 dengan Raft dan PostgreSQL 16: inisialisasi 5/3, unseal, KV v2 sampai tiga versi, policy least privilege, AppRole, kredensial database dinamis, Transit, dan audit device. Screenshot dashboard di atas diambil dari UI Vault yang benar-benar berjalan, bukan mockup.
 
 Untuk langkah integrasi ke aplikasi di VPS—Vault Agent, template `.env`, dan AppRole—lanjutkan ke [Setup HashiCorp Vault: dari Development hingga Integrasi Aplikasi di VPS](/blog/hashicorp-vault-setup).
